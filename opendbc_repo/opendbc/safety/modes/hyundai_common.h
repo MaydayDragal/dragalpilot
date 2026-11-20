@@ -95,6 +95,18 @@ static void hyundai_common_cruise_buttons_check(const uint8_t cruise_button, con
     // toggle main cruise state on rising edge of main cruise button
     if (main_button && !safety.hyundai_main_button_prev && safety_setup.hyundai_longitudinal_main_cruise_toggleable) {
       safety.acc_main_on = !safety.acc_main_on;
+
+      // dragalpilot: turning main cruise off exits controls
+      if (!safety.acc_main_on) {
+        exit_controls();
+      }
+    }
+
+    // dragalpilot: enter controls on the falling edge of the main cruise button when that press turned main cruise on,
+    // as the car's own cruise engages. Without this, openpilot engaging from the main button is refused here and the
+    // car raises a cruise fault when its SCC12 stops arriving (route 000000d7).
+    if (!main_button && safety.hyundai_main_button_prev && safety_setup.hyundai_longitudinal_main_cruise_toggleable && safety.acc_main_on) {
+      enter_controls();
     }
 
     if (set || res) {
