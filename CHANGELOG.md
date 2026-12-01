@@ -1362,3 +1362,8 @@ Details: [docs/findings/2026-11-26-g70-left-lean-model-replay-view-shift.md](doc
 
 - **Drives `0000001e`-`00000023`** with the 10 cm view shift. Replay with and without the shift on five highway minutes: the shift was in force (replay with it matches the log within 0.3 cm); **true position 10.1-10.3 cm left of centre, from about 19.** Highway steering quality within the usual spread (`00000022`: lane movement 2.53 cm, slow swings 2.6 per minute).
 - **Device:** factor override 4.5 -> 4.2 (planned curve test), view shift kept at 0.10. Not driven.
+
+## 2026-12-01 (local time): factor 4.2 drives, the view shift turned off
+
+- **Drives `00000024`-`0000002e`** (213 logs, verified; factor 4.2, view shift 0.10). Highway straights above 60 mph: lane movement 2.45-3.00 cm, slow swings 2.3-4.8 per minute (4.5 long drives 3.16-3.30 and 5.2-8.0). Sweepers at 75 mph: 0.95 of the request delivered, as at 4.5. **The 45-60 mph curves were barely driven hands off** (32 s against 275 s on the 4.5 long drives; the driver had hands on for 167 of 199 s in them): the factor test is not answered. Steering was on for 69 of about 210 minutes; `0000002c` was mostly parked.
+- **Device:** view shift turned off at the driver's request ("seems to be making things worse"); `/data/g70_view_shift` renamed, reads as 0. Factor stays 4.2.

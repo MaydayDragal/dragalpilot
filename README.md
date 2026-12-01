@@ -21,6 +21,7 @@ Logs, videos, datasets, analysis outputs and caches are **never** stored in this
 
 ## Status
 
+- **2026-12-01:** the view shift is turned off at the driver's request; factor 4.2 stays, its curve test still unanswered.
 - **2026-11-27:** the 10 cm view shift moved the car from about 19 to 10 cm left of centre on the highway; factor 4.2 is set for a curve test.
 - **2026-11-26:** an offline replay of the driving model showed the highway left lean (15-19 cm) is the model's own line, and that shifting its view moves it; a view-shift option is installed at 10 cm, not yet driven ([docs/findings/2026-11-26-g70-left-lean-model-replay-view-shift.md](docs/findings/2026-11-26-g70-left-lean-model-replay-view-shift.md)).
 - **2026-11-25 (afternoon):** first two drives back on our branch. The SCC14 counter and the steering-status block to the camera work without fault. A longer planner look-ahead above 56 mph made the steering worse and was reverted. Highway curves have the same shape on every setup: inside on entry and mid-turn, about 12 cm outside just after the exit ([docs/findings/2026-11-25-g70-first-drives-back-lookahead-curves.md](docs/findings/2026-11-25-g70-first-drives-back-lookahead-curves.md)).
