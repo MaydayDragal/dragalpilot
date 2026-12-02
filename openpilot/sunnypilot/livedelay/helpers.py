@@ -257,3 +257,39 @@ def view_shift_warp(warp, model_intrinsics, height: float, move_right: float):
   k = -fx * move_right / (fy * height)
   shear = np.array([[1.0, k, -k * cy], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32)
   return (warp @ shear).astype(np.float32)
+
+
+# dragalpilot (G70 2024): optional scale on the v1 torque controller's feedback gain in a middle speed band, read from a
+# one-line text file "scale [v_lo v_hi ramp]" (speeds in m/s; defaults 15.6 24.6 2.5, i.e. 35-55 mph, fading back
+# to stock over 2.5 m/s on each side). The stock gain schedule rises as speed drops (about 1.6 at 45 mph against
+# 0.8 on the highway); measured from the gyroscope, the car swings side to side four to six times more often at
+# 35-55 mph than above 65 mph, and the feedback makes up about half of the torque in that 2-7 s band. The scale
+# multiplies the stock schedule inside the band only; outside it the schedule is unchanged. No file means stock.
+KP_MID_FILE = "/data/g70_kp_mid"
+KP_MID_SCALE_RANGE = (0.4, 1.5)
+
+
+def read_kp_mid(path: str = KP_MID_FILE) -> tuple[float, float, float, float] | None:
+  try:
+    with open(path) as f:
+      parts = [float(x) for x in f.read().split()]
+  except (OSError, ValueError):
+    return None
+  if not parts or any(x != x for x in parts):
+    return None
+  scale = min(max(parts[0], KP_MID_SCALE_RANGE[0]), KP_MID_SCALE_RANGE[1])
+  v_lo, v_hi, ramp = (parts[1:4] + [15.6, 24.6, 2.5][len(parts[1:4]):])[:3]
+  if not (0.0 < v_lo < v_hi) or ramp <= 0.0:
+    return None
+  return scale, v_lo, v_hi, ramp
+
+
+def kp_schedule_mid(speeds, values, cfg):
+  """the stock (speeds, values) gain schedule with `scale` applied between v_lo and v_hi, blended over `ramp`."""
+  import numpy as np
+  scale, v_lo, v_hi, ramp = cfg
+  edges = [v_lo - ramp, v_lo, v_hi, v_hi + ramp]
+  bp = sorted(set([float(x) for x in speeds] + edges))
+  base = np.interp(bp, speeds, values)
+  factor = np.interp(bp, edges, [1.0, scale, scale, 1.0])
+  return bp, [float(b * f) for b, f in zip(base, factor)]
