@@ -1368,3 +1368,8 @@ Details: [docs/findings/2026-11-26-g70-left-lean-model-replay-view-shift.md](doc
 - **Drives `00000024`-`0000002e`** (213 logs, verified; factor 4.2, view shift 0.10). Highway straights above 60 mph: lane movement 2.45-3.00 cm, slow swings 2.3-4.8 per minute (4.5 long drives 3.16-3.30 and 5.2-8.0). Sweepers at 75 mph: 0.95 of the request delivered, as at 4.5. **The 45-60 mph curves were barely driven hands off** (32 s against 275 s on the 4.5 long drives; the driver had hands on for 167 of 199 s in them): the factor test is not answered. Steering was on for 69 of about 210 minutes; `0000002c` was mostly parked.
 - **Device:** view shift turned off at the driver's request ("seems to be making things worse"); `/data/g70_view_shift` renamed, reads as 0. Factor stays 4.2.
 - **`tools/drive-eval/gyro_hunting.py`:** hunting and wobble measured from the comma's gyroscope (the car's own movement, no camera). Above 60 mph: best drives `d4` / `e1` 1.6-1.8 cm of sway; factor 4.2 drives 1.9; long drives at 4.5 2.1-2.4; sunnypilot's branch 1.8-2.6; the look-ahead test doubled the 0.6-2 Hz wobble.
+
+## 2026-12-02 (local time): first drives without the view shift, factor 4.2 kept
+
+- **Drives `0000002f`-`00000031`** (factor 4.2, view shift off; 62 logs verified). Highway position back to 17-21 cm left of centre. Gyro hunting above 60 mph: sway 1.86 cm, swings of 8 cm or more 0.29 per minute (best drives `d4` / `e1` 1.73 and 0.64; 4.5 long drives 2.22 and 1.24). Sweepers at 75 mph unchanged (0.95 delivered). Still no hands-off 45-60 mph curve.
+- **Decision (driver):** factor 4.2 stays as the standard setting. Whether it fixed the late entries in firmer 45-60 mph curves is still untested.
