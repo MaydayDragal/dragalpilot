@@ -49,6 +49,16 @@ No file means stock behaviour for that setting.
                               value as stock. It never asks for less braking than the plan or than it already
                               asks, and gives up after 2.5 s.
   /data/g70_long_gap          written by selfdrived: the current gap setting (0-3) when four are in use.
+  /data/g70_long_smooth       "up down [free_below free_drop]": jerk limits in m/s3 on the final acceleration target
+                              when nothing urgent is asked (defaults -1.0 m/s2 and 0.6 m/s2). The target is the
+                              lowest of the lead plan, the cruise plan and the driving model's own request; when the
+                              lowest one changes, or the model's request moves, the target can step by 0.5 m/s2 or
+                              more within half a second behind a steady lead (0.6 % of the time on routes 32-38,
+                              mostly in town). The target may then rise no faster than "up" and fall no faster than
+                              "down". It passes through unchanged when it asks for more than free_below of braking,
+                              drops more than free_drop below the previous target, a stop is requested, or the
+                              planner restarts. Offline at 0.5 0.8 on those routes: such steps -56 %, rises of
+                              0.3 m/s2 or more in half a second -80 %, braking onset unchanged at the median.
 """
 import os
 import time
@@ -313,3 +323,33 @@ def soft_stop_accel(output_accel: float, a_target: float, v_ego: float, t_stoppi
   if out > floor:
     out = max(out - STOP_SOFT_RATE * dt, floor)
   return max(min(out, a_target), stop_accel)
+
+SMOOTH_FILE = "/data/g70_long_smooth"
+SMOOTH_J_RANGE = (0.2, 5.0)        # m/s3
+SMOOTH_FREE_BELOW = (-2.0, -0.3)   # m/s2
+SMOOTH_FREE_DROP = (0.2, 1.5)      # m/s2
+
+
+def read_smooth(path: str = SMOOTH_FILE) -> tuple[float, float, float, float] | None:
+  try:
+    with open(path) as f:
+      parts = [float(x) for x in f.read().split()]
+  except (OSError, ValueError):
+    return None
+  if len(parts) < 2 or any(x != x for x in parts):
+    return None
+  parts = parts[:4] + [-1.0, 0.6][len(parts[2:4]):]
+  up, down = (min(max(x, SMOOTH_J_RANGE[0]), SMOOTH_J_RANGE[1]) for x in parts[:2])
+  free_below = min(max(parts[2], SMOOTH_FREE_BELOW[0]), SMOOTH_FREE_BELOW[1])
+  free_drop = min(max(parts[3], SMOOTH_FREE_DROP[0]), SMOOTH_FREE_DROP[1])
+  return up, down, free_below, free_drop
+
+
+def smooth_accel(target: float, prev: float, cfg: tuple[float, float, float, float] | None, should_stop: bool, dt: float) -> float:
+  """the acceleration target with its rate of change limited, unless braking is urgent (see /data/g70_long_smooth)."""
+  if cfg is None or should_stop:
+    return target
+  up, down, free_below, free_drop = cfg
+  if target < free_below or target < prev - free_drop:
+    return target
+  return min(max(target, prev - down * dt), prev + up * dt)
