@@ -1383,3 +1383,8 @@ Details: [docs/findings/2026-11-26-g70-left-lean-model-replay-view-shift.md](doc
 
 - **Drives `00000032`, `00000033`** (smoothing 0.3 s, factor 4.2; 42 logs verified). Above 60 mph, straights, hands off, against `2e` / `30` / `31` at 0.2 s: request jitter 0.7-4 Hz 0.0184 against 0.0213 m/s2 (-14 %, as the offline test predicted), torque 0.6-3 Hz 5.3 against 6.1 counts, wheel 0.6-3 Hz 0.060 against 0.090 degrees, gyro wobble 0.054 against 0.059; gyro sway 1.88 against 1.82 cm (unchanged, as expected). No usable 35-55 mph windows. **Kept.**
 - **Device:** fast-forward `8c1c374` -> `3ee8a46` (rollback branch `g70-fingerprint-prev` = `8c1c374`), `/data/g70_kp_mid` = `0.7`: feedback gain 1.59 -> 1.11 at 45 mph, 1.23 -> 0.86 at 55, unchanged at 70 (read back on the comma). Not driven.
+
+## 2026-12-03 (local time): first drives with the 45 mph gain test
+
+- **Drives `00000034`-`00000036`** (`3ee8a46`, `/data/g70_kp_mid` = 0.7, smoothing 0.3 s, factor 4.2; 63 logs verified). At 35-55 mph, steering on, hands off (10.5 min): feedback torque 20.3 against 28.3 counts before (-28 %), tracking error 0.031 against 0.017 m/s2 (about twice as loose). Gyro sway at 35-55 mph on `00000034` (6.2 min): 2.55 cm, 3.4 swings of 8 cm or more per minute, inside the spread of nine earlier drives (1.96-3.22 cm, median 2.18; 0.3-4.7 swings, median 2.0). Finer bands mixed on 2-5 minutes each (45-65 mph better, 35-45 mph worse). No measurable gain so far.
+- **Driver's decision:** keep it for more drives.
