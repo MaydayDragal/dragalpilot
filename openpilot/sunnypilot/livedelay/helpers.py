@@ -293,3 +293,55 @@ def kp_schedule_mid(speeds, values, cfg):
   base = np.interp(bp, speeds, values)
   factor = np.interp(bp, edges, [1.0, scale, scale, 1.0])
   return bp, [float(b * f) for b, f in zip(base, factor)]
+
+# dragalpilot (G70 2024): optional band-stop on the steering request in the band where the car swings, read from a
+# one-line text file "f0 Q keep [v_lo v_hi]" (Hz, quality factor, gain left at f0; speeds in m/s, defaults 24.6 26.8,
+# i.e. fully on from 60 mph, off below 55 mph). On the highway the model's request makes up 50-62 % of the torque in
+# the 2-7 s swing band. Adding look-ahead lead to the request lowered the swings but sharpened wobble, and no
+# filtering of that lead keeps the lead below 0.45 Hz without raising 0.45-0.7 Hz (offline, 2026-12-03). This filter
+# instead weakens the request around f0; offline at 0.5 1.2 0.7 the request at 0.45-0.7 Hz drops from 1.17x to 0.87x
+# of the unsmoothed one, with 3-5 degrees more lag at 0.1-0.3 Hz. A second-order peaking filter (bilinear, prewarped
+# at f0) runs on the smoothed request at every model frame and is blended in by speed, so the speed ramp causes no
+# step; it restarts from the current value whenever steering is not active. No file, or an unreadable one, means none.
+LAT_NOTCH_FILE = "/data/g70_lat_notch"
+LAT_NOTCH_LIMITS = ((0.2, 1.0), (0.5, 3.0), (0.3, 1.0))
+
+
+def read_lat_notch(path: str = LAT_NOTCH_FILE) -> tuple[float, float, float, float, float] | None:
+  try:
+    with open(path) as f:
+      parts = [float(x) for x in f.read().split()]
+  except (OSError, ValueError):
+    return None
+  if len(parts) < 3 or any(x != x for x in parts):
+    return None
+  f0, q, keep = (min(max(x, lo), hi) for x, (lo, hi) in zip(parts[:3], LAT_NOTCH_LIMITS))
+  v_lo, v_hi = (parts[3:5] + [24.6, 26.8][len(parts[3:5]):])[:2]
+  if not (0.0 < v_lo < v_hi):
+    return None
+  return f0, q, keep, v_lo, v_hi
+
+
+class LatNotch:
+  def __init__(self, cfg: tuple[float, float, float, float, float], dt: float):
+    import math
+    f0, q, keep, self.v_lo, self.v_hi = cfg
+    w0 = 2 * math.pi * f0
+    k = w0 / math.tan(w0 * dt / 2)
+    bw = w0 / q
+    a0 = k * k + bw * k + w0 * w0
+    self.b = ((k * k + keep * bw * k + w0 * w0) / a0, 2 * (w0 * w0 - k * k) / a0, (k * k - keep * bw * k + w0 * w0) / a0)
+    self.a = (2 * (w0 * w0 - k * k) / a0, (k * k - bw * k + w0 * w0) / a0)
+    self.state: list[float] | None = None
+
+  def reset(self) -> None:
+    self.state = None
+
+  def update(self, x: float, v_ego: float) -> float:
+    if self.state is None:
+      self.state = [x, x, x, x]
+    x1, x2, y1, y2 = self.state
+    y = self.b[0] * x + self.b[1] * x1 + self.b[2] * x2 - self.a[0] * y1 - self.a[1] * y2
+    self.state = [x, x1, y, y1]
+    w = min(max((v_ego - self.v_lo) / (self.v_hi - self.v_lo), 0.0), 1.0)
+    return x + w * (y - x)

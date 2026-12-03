@@ -43,7 +43,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay, lat_smooth_at, read_lat_smooth_lookahead, read_lat_smooth_seconds, \
                                                    lat_lookahead_low_at, read_lat_lookahead_low, \
-                                                   read_lat_smooth_speeds, read_view_shift, view_shift_warp
+                                                   read_lat_smooth_speeds, read_view_shift, view_shift_warp, LatNotch, read_lat_notch
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 
@@ -55,6 +55,7 @@ LAT_SMOOTH_V_LO, LAT_SMOOTH_V_HI = read_lat_smooth_speeds()  # dragalpilot: opti
 
 LAT_LOOKAHEAD_LOW = read_lat_lookahead_low()  # dragalpilot: none unless /data/g70_lat_lookahead_low exists
 VIEW_SHIFT = read_view_shift()  # dragalpilot: none unless /data/g70_view_shift exists (metres, + = car further right)
+LAT_NOTCH = read_lat_notch()  # dragalpilot: none unless /data/g70_lat_notch exists
 LAT_SMOOTH_LOOKAHEAD = read_lat_smooth_lookahead(LAT_SMOOTH_SECONDS)  # dragalpilot: optional, defaults to the filter time
 
 
@@ -356,6 +357,7 @@ def main(demo=False):
   # TODO Move smooth seconds to action function
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
+  lat_notch = LatNotch(LAT_NOTCH, DT_MDL) if LAT_NOTCH is not None else None
 
   DH = DesireHelper()
   RELC = RoadEdgeLaneChangeController()
@@ -473,6 +475,15 @@ def main(demo=False):
         prev_action.desiredCurvature = sm['controlsState'].curvature
       action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego)
       prev_action = action
+      if lat_notch is not None:
+        # dragalpilot: the smoothing keeps its own state (prev_action); only the published request is band-stopped
+        if sm['carControl'].latActive:
+          notched = lat_notch.update(action.desiredCurvature, v_ego)
+        else:
+          lat_notch.reset()
+          notched = action.desiredCurvature
+        action = log.ModelDataV2.Action(desiredCurvature=float(notched), desiredAcceleration=action.desiredAcceleration,
+                                        shouldStop=action.shouldStop)
       fill_model_msg(modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, extrinsics_calibration_seen)
