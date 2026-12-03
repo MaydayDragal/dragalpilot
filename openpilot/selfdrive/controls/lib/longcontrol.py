@@ -49,6 +49,7 @@ class LongControl:
                              rate=1 / DT_CTRL)
     self.last_output_accel = 0.0
     self.g70_stop_soft = g70_long.read_stop_soft()  # dragalpilot: None unless /data/g70_long_stop_soft exists
+    self.g70_stop_taper = g70_long.read_stop_taper(self.g70_stop_soft)  # dragalpilot: None unless that file has a taper
     self.g70_stop_t = 0.0
 
   def reset(self):
@@ -70,7 +71,8 @@ class LongControl:
     elif self.long_control_state == LongCtrlState.stopping:
       output_accel = self.last_output_accel
       self.g70_stop_t += DT_CTRL
-      g70_soft = g70_long.soft_stop_accel(output_accel, a_target, CS.vEgo, self.g70_stop_t, self.g70_stop_soft, self.CP.stopAccel, DT_CTRL)
+      g70_soft = g70_long.soft_stop_accel(output_accel, a_target, CS.vEgo, self.g70_stop_t, self.g70_stop_soft, self.CP.stopAccel, DT_CTRL,
+                                            self.g70_stop_taper)
       if g70_soft is not None:  # dragalpilot: gentler final stop while still rolling, see g70_long.soft_stop_accel
         output_accel = g70_soft
       elif output_accel > self.CP.stopAccel:
