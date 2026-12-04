@@ -1,10 +1,15 @@
 """Hunting measured from the comma's own gyroscope: how much the car itself moves side to side, with no camera or lane
 lines involved.
 
-  python gyro_hunting.py <gyro_to_yaw.npy> "<label>=<a.npz>,<b.npz>" ...      (npz files from delay_extract.py)
+  python gyro_hunting.py <gyro_to_yaw.npy> "<label>=<a.npz>,<b.npz>" ... [--raw-gyro]      (npz files from delay_extract.py)
 
-The yaw rate r comes from the raw gyroscope combined to match the calibrated yaw of drives that log it (gyro_to_yaw.npy,
-made 2026-11-25; main axis 2 degrees from vertical). On a road whose own curvature changes slowly, the car's sideways
+The yaw rate r is the calibrated yaw rate openpilot itself uses (livePose, 20 Hz, from the same IMU rotated by the camera
+calibration). Until 2026-12-04 it was the raw gyroscope combined with gyro_to_yaw.npy (made 2026-11-25; main axis 2
+degrees from vertical); against the yaw rate implied by the steering-wheel angle, that signal runs 15-24 degrees ahead
+above 0.4 Hz, where the calibrated one keeps the same phase as at low frequency, and on hands-off straights it read
+1.6-1.8x the calibrated yaw at 0.4-1 Hz: body roll leaks into it. So its hunting numbers were inflated in the upper part
+of the band and its wobble numbers more so; compare old reports only with --raw-gyro. Yaw jitter (above 2 Hz) still
+uses the raw gyroscope, which is the only signal fast enough. On a road whose own curvature changes slowly, the car's sideways
 movement relative to its average path follows from the yaw rate: lateral acceleration a = v * r, and in a frequency band
 well above the road's own changes, displacement = a / (2 pi f)^2. So:
   hunting accel   rms of v * r band-passed 0.15-0.6 Hz (the ping-pong band), m/s2
@@ -36,6 +41,7 @@ def swings(x, h):
             elif v - ext > h: out.append((ei, ext)); d = 1; ext, ei = v, i
     return out[1:]
 
+RAW = "--raw-gyro" in sys.argv
 BANDS = (("20-45 mph", 8.9, 20.1), ("45-60 mph", 20.1, 26.8), ("above 60 mph", 26.8, 99.0))
 
 def measure(paths, C):
@@ -43,12 +49,13 @@ def measure(paths, C):
     for p in paths:
         d = dict(np.load(p)); v = d["v"]; req = d["req"] * v ** 2
         if not np.isfinite(d["gx"]).any(): continue
-        r = np.nan_to_num(np.c_[d["gx"], d["gy"], d["gz"]] @ C)
-        ok = (d["lat"] > 0.5) & (d["hands"] < 0.5) & (d["blink"] < 0.5) & (np.abs(ma(req, 300)) < 0.35) & np.isfinite(d["gx"])
+        g = np.nan_to_num(np.c_[d["gx"], d["gy"], d["gz"]] @ C)
+        r = g if RAW else np.nan_to_num(d["yaw"])
+        ok = (d["lat"] > 0.5) & (d["hands"] < 0.5) & (d["blink"] < 0.5) & (np.abs(ma(req, 300)) < 0.35) & np.isfinite(d["gx"]) & (RAW | np.isfinite(d["yaw"]))
         ok = ma(ok.astype(float), 200) > 0.999
         for a, b in runs(ok, 2000):
             vv = v[a:b]; lat = vv * r[a:b]; core = slice(300, -300)
-            ha = bandpass(lat, 0.15, 0.6)[core]; wa = bandpass(lat, 0.6, 2.0)[core]; yj = bandpass(r[a:b], 2.0, 15.0)[core]
+            ha = bandpass(lat, 0.15, 0.6)[core]; wa = bandpass(lat, 0.6, 2.0)[core]; yj = bandpass(g[a:b], 2.0, 15.0)[core]
             hs = integrate2(lat, 0.15, 0.6)[core] * 100; vc = vv[core]
             s = swings(hs, 8.0)
             for name, lo, hi in BANDS:
@@ -59,9 +66,10 @@ def measure(paths, C):
     return acc
 
 if __name__ == "__main__":
-    C = np.load(sys.argv[1])
+    C = np.load(sys.argv[1]); args = [a for a in sys.argv[2:] if a != "--raw-gyro"]
+    print("yaw rate:", "raw gyroscope (pre-2026-12-04 method)" if RAW else "calibrated (livePose)")
     print("hands off, steering active, straight road | hunting 0.15-0.6 Hz: accel m/s2, sway cm rms, swings of 8 cm+ per min | wobble 0.6-2 Hz accel | yaw jitter >2 Hz deg/s")
-    for arg in sys.argv[2:]:
+    for arg in args:
         label, files = arg.split("=", 1); acc = measure(files.split(","), C)
         for name, A in acc.items():
             mn = A["n"] / 6000
