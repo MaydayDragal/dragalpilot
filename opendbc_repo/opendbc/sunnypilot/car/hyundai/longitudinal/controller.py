@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from opendbc.car import structs, DT_CTRL
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.hyundai.values import CarControllerParams
+from opendbc.car.hyundai.g70_stop_flag import LateStopFlag, read_stop_flag
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_car_config, jerk_limited_integrator
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
@@ -52,16 +53,20 @@ class LongitudinalController:
     self.comfort_band_upper = 0.0
     self.comfort_band_lower = 0.0
     self.stopping = False
+    self.g70_stop_flag = LateStopFlag(read_stop_flag(), DT_CTRL)  # dragalpilot: stock unless /data/g70_long_stop_flag exists
 
   @property
   def enabled(self) -> bool:
     return bool(self.CP_SP.flags & (HyundaiFlagsSP.LONG_TUNING_DYNAMIC | HyundaiFlagsSP.LONG_TUNING_PREDICTIVE))
 
-  def get_stopping_state(self, actuators: structs.CarControl.Actuators) -> None:
+  def get_stopping_state(self, actuators: structs.CarControl.Actuators, CS: CarStateBase | None = None) -> None:
     stopping = actuators.longControlState == LongCtrlState.stopping
 
     # If custom tuning is not enabled, use upstream stopping logic
     if not self.enabled:
+      if CS is not None:  # dragalpilot: optionally set StopReq later in the stop, see g70_stop_flag.py
+        stopping = self.g70_stop_flag.update(stopping, self.long_control_state_last == LongCtrlState.off,
+                                             CS.out.vEgo, CS.out.aEgo, CS.out.standstill)
       self.stopping = stopping
       self.stopping_count = 0
       return
@@ -255,7 +260,7 @@ class LongitudinalController:
     long_control_state = actuators.longControlState
     self.accel_cmd = CC.actuators.accel
 
-    self.get_stopping_state(actuators)
+    self.get_stopping_state(actuators, CS)
     self.calculate_jerk(CC, CS, long_control_state)
     self.calculate_accel(CC)
     self.calculate_comfort_band(CC, CS)
