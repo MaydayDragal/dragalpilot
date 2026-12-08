@@ -16,6 +16,8 @@ well above the road's own changes, displacement = a / (2 pi f)^2. So:
   hunting sway    the same signal integrated twice to displacement (cm rms), and swings of 8 cm or more with a 2-7 s period
   wobble accel    rms of v * r at 0.6-2 Hz, m/s2
   yaw jitter      rms yaw rate above 2 Hz (wheel buzz, road roughness), deg/s
+With --curves the straight-road condition is dropped: curves count too, and curve entries and exits (road shape
+changing within 2-7 s) add to the numbers, so compare --curves results only with --curves results.
 Windows: steering active, hands off, no blinker, straight road (request averaged over 3 s under 0.35 m/s2), 20 s or more,
 by speed band. The gyro bias is removed per window (band-pass). Road curvature that changes within 2-7 s (S-bends) also
 shows up, so compare like roads."""
@@ -42,6 +44,7 @@ def swings(x, h):
     return out[1:]
 
 RAW = "--raw-gyro" in sys.argv
+CURVES = "--curves" in sys.argv
 BANDS = (("20-45 mph", 8.9, 20.1), ("45-60 mph", 20.1, 26.8), ("above 60 mph", 26.8, 99.0))
 
 def measure(paths, C):
@@ -51,7 +54,7 @@ def measure(paths, C):
         if not np.isfinite(d["gx"]).any(): continue
         g = np.nan_to_num(np.c_[d["gx"], d["gy"], d["gz"]] @ C)
         r = g if RAW else np.nan_to_num(d["yaw"])
-        ok = (d["lat"] > 0.5) & (d["hands"] < 0.5) & (d["blink"] < 0.5) & (np.abs(ma(req, 300)) < 0.35) & np.isfinite(d["gx"]) & (RAW | np.isfinite(d["yaw"]))
+        ok = (d["lat"] > 0.5) & (d["hands"] < 0.5) & (d["blink"] < 0.5) & (CURVES | (np.abs(ma(req, 300)) < 0.35)) & np.isfinite(d["gx"]) & (RAW | np.isfinite(d["yaw"]))
         ok = ma(ok.astype(float), 200) > 0.999
         for a, b in runs(ok, 2000):
             vv = v[a:b]; lat = vv * r[a:b]; core = slice(300, -300)
@@ -66,8 +69,8 @@ def measure(paths, C):
     return acc
 
 if __name__ == "__main__":
-    C = np.load(sys.argv[1]); args = [a for a in sys.argv[2:] if a != "--raw-gyro"]
-    print("yaw rate:", "raw gyroscope (pre-2026-12-04 method)" if RAW else "calibrated (livePose)")
+    C = np.load(sys.argv[1]); args = [a for a in sys.argv[2:] if a not in ("--raw-gyro", "--curves")]
+    print("yaw rate:", "raw gyroscope (pre-2026-12-04 method)" if RAW else "calibrated (livePose)", "| roads:", "all, curves included" if CURVES else "straight only")
     print("hands off, steering active, straight road | hunting 0.15-0.6 Hz: accel m/s2, sway cm rms, swings of 8 cm+ per min | wobble 0.6-2 Hz accel | yaw jitter >2 Hz deg/s")
     for arg in args:
         label, files = arg.split("=", 1); acc = measure(files.split(","), C)
