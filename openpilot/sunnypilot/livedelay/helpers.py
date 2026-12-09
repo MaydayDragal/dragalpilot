@@ -345,3 +345,48 @@ class LatNotch:
     self.state = [x, x1, y, y1]
     w = min(max((v_ego - self.v_lo) / (self.v_hi - self.v_lo), 0.0), 1.0)
     return x + w * (y - x)
+
+
+# dragalpilot (G70 2024): optional extra low-pass filter on sunnypilot's Blendful correction (Model Manager runner,
+# modeld_v2), read from a one-line text file "tau [a_lo a_hi]" (seconds; lateral accelerations in m/s2, defaults 0.5
+# and 1.0). Blendful pulls the car toward the lane centre; on drives 0000004a-0000004c (Smoked Cheddar, above 60
+# mph) it worked against the model's slow drift (correlation -0.37 at 0.05-0.15 Hz) but moved with the model's 2-7 s
+# swings (+0.18 to +0.36 at 0.15-0.6 Hz), adding 12-19 % to the request there. On the logged signals a 1 s filter on
+# its part brings the request back to the model-alone level at 0.15-0.6 Hz and keeps the centring pull. The filter
+# fades out with the model's lateral acceleration between a_lo and a_hi (Blendful's own smoothing fades at 0.18-0.53,
+# which would switch this off on many highway sweepers; at 0.5-1.0 the logged swing-band request drops 7-11 % with no
+# lag in curves above 1 m/s2), so curve corrections stay quick, and follows the correction directly while Blendful is not active (lane changes, desires).
+# No file, or an unreadable one, means none.
+BLENDFUL_LP_FILE = "/data/g70_blendful_lp"
+BLENDFUL_LP_TAU_RANGE = (0.1, 5.0)
+
+
+def read_blendful_lp(path: str = BLENDFUL_LP_FILE) -> tuple[float, float, float] | None:
+  try:
+    with open(path) as f:
+      parts = [float(x) for x in f.read().split()[:3]]
+  except (OSError, ValueError):
+    return None
+  if not parts or any(x != x for x in parts):
+    return None
+  tau = min(max(parts[0], BLENDFUL_LP_TAU_RANGE[0]), BLENDFUL_LP_TAU_RANGE[1])
+  a_lo, a_hi = (parts[1:3] + [0.5, 1.0][len(parts[1:3]):])[:2]
+  if not (0.0 <= a_lo < a_hi):
+    return None
+  return tau, a_lo, a_hi
+
+
+class BlendfulLP:
+  def __init__(self, cfg: tuple[float, float, float], dt: float):
+    self.tau, self.a_lo, self.a_hi = cfg
+    self.dt = dt
+    self.y: float | None = None
+
+  def update(self, value: float, active: bool, model_curvature: float, v_ego: float) -> float:
+    if not active or self.y is None:
+      self.y = value
+      return value
+    a = abs(model_curvature) * v_ego ** 2
+    tau = self.tau * min(max((self.a_hi - a) / (self.a_hi - self.a_lo), 0.0), 1.0)
+    self.y += (value - self.y) * self.dt / (self.dt + tau)
+    return self.y
