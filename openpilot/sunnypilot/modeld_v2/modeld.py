@@ -45,7 +45,7 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
-from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
+from openpilot.sunnypilot.livedelay.helpers import get_lat_delay, BlendfulLP, read_blendful_lp
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
@@ -382,6 +382,8 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
+  g70_blendful_lp_cfg = read_blendful_lp()  # dragalpilot: none unless /data/g70_blendful_lp exists
+  g70_blendful_lp = BlendfulLP(g70_blendful_lp_cfg, DT_MDL) if g70_blendful_lp_cfg is not None else None
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -505,8 +507,11 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
-      action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled))
+      blendful_fn = partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled)
+      if g70_blendful_lp is not None:  # dragalpilot: optional extra filter on the Blendful correction, see helpers.BlendfulLP
+        blendful_fn = partial(lambda k, fn, on: g70_blendful_lp.update(fn(k), on, k, v_ego), fn=blendful_fn,
+                              on=blendful_active and blendful_enabled)
+      action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, blendful_fn)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
