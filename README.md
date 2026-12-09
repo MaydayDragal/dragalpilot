@@ -21,6 +21,7 @@ Logs, videos, datasets, analysis outputs and caches are **never** stored in this
 
 ## Status
 
+- **2026-12-09:** the car runs the Smoked Cheddar model (comma, 2026-11-24) with sunnypilot's Blendful lane centring and Predictive speed tuning: it now sits in the centre of the lane on the highway (from about 17 cm left), with smoother acceleration and gentler stops. See [docs/findings/2026-12-09-g70-smoked-cheddar-model-blendful-predictive.md](docs/findings/2026-12-09-g70-smoked-cheddar-model-blendful-predictive.md).
 - **2026-12-04:** the device runs `303895f`: a softer end to stops (the car's stop flag set later, at 0.3 m/s, not yet driven), smoothing of jerky speed changes (upward surges halved), and a swing-band filter on the steering request (no measurable effect). The sway tool now uses the calibrated yaw. See [docs/findings/2026-12-04-g70-swing-filter-speed-smoothing-stops-yaw-tool.md](docs/findings/2026-12-04-g70-swing-filter-speed-smoothing-stops-yaw-tool.md).
 - **2026-12-01:** the view shift is turned off at the driver's request; factor 4.2 stays, its curve test still unanswered.
 - **2026-11-27:** the 10 cm view shift moved the car from about 19 to 10 cm left of centre on the highway; factor 4.2 is set for a curve test.
