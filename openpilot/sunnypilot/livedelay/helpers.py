@@ -356,15 +356,18 @@ class LatNotch:
 # fades out with the model's lateral acceleration between a_lo and a_hi (Blendful's own smoothing fades at 0.18-0.53,
 # which would switch this off on many highway sweepers; at 0.5-1.0 the logged swing-band request drops 7-11 % with no
 # lag in curves above 1 m/s2), so curve corrections stay quick, and follows the correction directly while Blendful is not active (lane changes, desires).
+# Two more numbers "tau a_lo a_hi v_lo v_hi" (m/s) limit it by speed: off below v_lo, fully on from v_hi, linear in
+# between (added 2026-12-10: at 45-60 mph the first five drives read more sway with it, on 4-8 minutes; the
+# driver asked for it above 60 mph only). Without them it applies at every speed.
 # No file, or an unreadable one, means none.
 BLENDFUL_LP_FILE = "/data/g70_blendful_lp"
 BLENDFUL_LP_TAU_RANGE = (0.1, 5.0)
 
 
-def read_blendful_lp(path: str = BLENDFUL_LP_FILE) -> tuple[float, float, float] | None:
+def read_blendful_lp(path: str = BLENDFUL_LP_FILE) -> tuple[float, float, float, float, float] | None:
   try:
     with open(path) as f:
-      parts = [float(x) for x in f.read().split()[:3]]
+      parts = [float(x) for x in f.read().split()[:5]]
   except (OSError, ValueError):
     return None
   if not parts or any(x != x for x in parts):
@@ -373,12 +376,15 @@ def read_blendful_lp(path: str = BLENDFUL_LP_FILE) -> tuple[float, float, float]
   a_lo, a_hi = (parts[1:3] + [0.5, 1.0][len(parts[1:3]):])[:2]
   if not (0.0 <= a_lo < a_hi):
     return None
-  return tau, a_lo, a_hi
+  v_lo, v_hi = (parts[3], parts[4] if len(parts) > 4 else parts[3]) if len(parts) > 3 else (0.0, 0.0)
+  if not (0.0 <= v_lo <= v_hi):
+    return None
+  return tau, a_lo, a_hi, v_lo, v_hi
 
 
 class BlendfulLP:
-  def __init__(self, cfg: tuple[float, float, float], dt: float):
-    self.tau, self.a_lo, self.a_hi = cfg
+  def __init__(self, cfg: tuple[float, float, float, float, float], dt: float):
+    self.tau, self.a_lo, self.a_hi, self.v_lo, self.v_hi = cfg
     self.dt = dt
     self.y: float | None = None
 
@@ -388,5 +394,7 @@ class BlendfulLP:
       return value
     a = abs(model_curvature) * v_ego ** 2
     tau = self.tau * min(max((self.a_hi - a) / (self.a_hi - self.a_lo), 0.0), 1.0)
+    if self.v_hi > 0.0:
+      tau *= 1.0 if v_ego >= self.v_hi else (0.0 if v_ego <= self.v_lo else (v_ego - self.v_lo) / (self.v_hi - self.v_lo))
     self.y += (value - self.y) * self.dt / (self.dt + tau)
     return self.y
