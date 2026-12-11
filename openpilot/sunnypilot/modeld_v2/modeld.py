@@ -45,7 +45,8 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
-from openpilot.sunnypilot.livedelay.helpers import get_lat_delay, BlendfulLP, read_blendful_lp
+from openpilot.sunnypilot.livedelay.helpers import get_lat_delay, BlendfulLP, read_blendful_lp, LAT_SMOOTH_FILE, lat_smooth_at
+from openpilot.sunnypilot.livedelay.helpers import read_lat_smooth_lookahead, read_lat_smooth_seconds, read_lat_smooth_speeds
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
@@ -74,6 +75,31 @@ def _find_driving_pkl(bundle):
   if _pkl_exists(pkl_path):
     return pkl_path
   return None
+
+
+
+# dragalpilot (G70 2024): /data/g70_lat_smooth ("seconds v_lo v_hi [lookahead]") also applies in this runner when present,
+# in place of the model's own lateral smoothing setting, with the same speed range and look-ahead as our stock modeld.
+# controlsd adds the same look-ahead to its steering delay whenever the file exists, so the model's action time and the
+# controller agree with either runner. No file: the model's own setting, as stock.
+G70_LAT_SMOOTH = None
+if os.path.exists(LAT_SMOOTH_FILE):
+  _secs = read_lat_smooth_seconds(0.0)
+  G70_LAT_SMOOTH = (_secs, read_lat_smooth_lookahead(_secs), *read_lat_smooth_speeds())
+
+
+def g70_lat_smooth_seconds(v_ego: float, model_default: float) -> float:
+  if G70_LAT_SMOOTH is None:
+    return model_default
+  secs, _, v_lo, v_hi = G70_LAT_SMOOTH
+  return lat_smooth_at(v_ego, secs, v_lo, v_hi)
+
+
+def g70_lat_smooth_lookahead(v_ego: float, model_default: float) -> float:
+  if G70_LAT_SMOOTH is None:
+    return model_default
+  _, lookahead, v_lo, v_hi = G70_LAT_SMOOTH
+  return lat_smooth_at(v_ego, lookahead, v_lo, v_hi)
 
 
 class FrameMeta:
@@ -250,11 +276,12 @@ class ModelState(ModelStateBase):
       desired_curvature += blendful(desired_curvature)
 
     stop = v_ego < 0.3 and desired_accel < 0.1
+    lat_smooth = g70_lat_smooth_seconds(v_ego, self.LAT_SMOOTH_SECONDS)  # dragalpilot: /data/g70_lat_smooth if present
     desired_accel = smooth_value(desired_accel, prev_action.desiredAcceleration, self.LONG_SMOOTH_SECONDS)
 
     if self.generation is not None and self.generation >= 10: # smooth curvature for post FOF models
       if v_ego > self.MIN_LAT_CONTROL_SPEED:
-        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, self.LAT_SMOOTH_SECONDS)
+        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, lat_smooth)
       else:
         desired_curvature = prev_action.desiredCurvature
 
@@ -428,7 +455,7 @@ def main(demo=False):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
-    lat_delay = model.lat_delay + model.LAT_SMOOTH_SECONDS
+    lat_delay = model.lat_delay + g70_lat_smooth_lookahead(v_ego, model.LAT_SMOOTH_SECONDS)  # dragalpilot: as stock modeld and controlsd
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
