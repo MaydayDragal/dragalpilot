@@ -1,0 +1,133 @@
+From b481428bc9eecfb4a36e4b6ad450476b422684f5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 22:27:16 +0000
+Subject: [PATCH] hyundai: optional angle for the >90 degree EPS workaround
+ (/data/g70_max_angle)
+
+Test option to measure the EPS angle limit on the G70 2024. Without the file the
+request is cut at 85 degrees as upstream. With a number it is cut from that
+angle; with "off" it is never cut for angle. Read once per drive. No panda change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VU52HDzLhrx2Mc7eDkXkjc
+---
+ .../opendbc/car/hyundai/carcontroller.py      |  4 +-
+ .../opendbc/car/hyundai/g70_max_angle.py      | 42 +++++++++++++++++++
+ .../car/hyundai/tests/test_g70_max_angle.py   | 27 ++++++++++++
+ 3 files changed, 72 insertions(+), 1 deletion(-)
+ create mode 100644 opendbc_repo/opendbc/car/hyundai/g70_max_angle.py
+ create mode 100644 opendbc_repo/opendbc/car/hyundai/tests/test_g70_max_angle.py
+
+diff --git a/opendbc_repo/opendbc/car/hyundai/carcontroller.py b/opendbc_repo/opendbc/car/hyundai/carcontroller.py
+index 21548fe..ce52dd9 100644
+--- a/opendbc_repo/opendbc/car/hyundai/carcontroller.py
++++ b/opendbc_repo/opendbc/car/hyundai/carcontroller.py
+@@ -4,6 +4,7 @@ from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, structs
+ from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
+ from opendbc.car.common.conversions import Conversions as CV
+ from opendbc.car.hyundai import hyundaicanfd, hyundaican
++from opendbc.car.hyundai.g70_max_angle import read_max_angle, angle_above_limit
+ from opendbc.car.hyundai.hyundaicanfd import CanBus
+ from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
+ from opendbc.car.interfaces import CarControllerBase
+@@ -69,6 +70,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
+     self.params = CarControllerParams(CP)
+     self.packer = CANPacker(dbc_names[Bus.pt])
+     self.angle_limit_counter = 0
++    self.max_angle = read_max_angle(default=MAX_ANGLE)  # /data/g70_max_angle (test option): None = no angle cut
+ 
+     self.accel_last = 0
+     self.apply_torque_last = 0
+@@ -102,7 +104,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
+     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
+ 
+     # >90 degree steering fault prevention
+-    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
++    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(angle_above_limit(CS.out.steeringAngleDeg, self.max_angle), CC.latActive,
+                                                                        self.angle_limit_counter, MAX_ANGLE_FRAMES,
+                                                                        MAX_ANGLE_CONSECUTIVE_FRAMES)
+ 
+diff --git a/opendbc_repo/opendbc/car/hyundai/g70_max_angle.py b/opendbc_repo/opendbc/car/hyundai/g70_max_angle.py
+new file mode 100644
+index 0000000..8a55719
+--- /dev/null
++++ b/opendbc_repo/opendbc/car/hyundai/g70_max_angle.py
+@@ -0,0 +1,42 @@
++"""Genesis G70 2024: optional setting for the >90 degree EPS fault workaround (test option).
++
++Upstream cuts the steer request bit of LKAS11 for 2 frames after 89 frames with the steering wheel at MAX_ANGLE
++(85 degrees) or more, because "EPS faults if you apply torque while the steering angle is above 90 degrees for more
++than 1 second". That limit is upstream's statement for Hyundai EPS units in general; it has not been measured on
++this car. This option exists to measure it.
++
++/data/g70_max_angle holds one word:
++  a number   the angle in degrees from which the request is cut (instead of 85)
++  off        the request is never cut for angle: the EPS gets torque at any angle, and may fault
++Without the file, or if it cannot be read, the angle is 85 and the port behaves as before. The file is read when the
++car controller starts (each drive). The panda needs no change: it limits how often the request may be cut, not
++whether it is.
++"""
++import math
++
++MAX_ANGLE_FILE = "/data/g70_max_angle"
++DEFAULT_MAX_ANGLE = 85.0
++
++
++def read_max_angle(path: str = MAX_ANGLE_FILE, default: float = DEFAULT_MAX_ANGLE) -> float | None:
++  """Returns the cut angle in degrees, or None when the cut is off."""
++  try:
++    with open(path) as f:
++      v = f.read().split()
++  except OSError:
++    return default
++  if not v:
++    return default
++  if v[0].lower() == "off":
++    return None
++  try:
++    angle = float(v[0])
++  except ValueError:
++    return default
++  if not math.isfinite(angle) or angle <= 0.0:
++    return default
++  return angle
++
++
++def angle_above_limit(steering_angle_deg: float, max_angle: float | None) -> bool:
++  return max_angle is not None and abs(steering_angle_deg) >= max_angle
+diff --git a/opendbc_repo/opendbc/car/hyundai/tests/test_g70_max_angle.py b/opendbc_repo/opendbc/car/hyundai/tests/test_g70_max_angle.py
+new file mode 100644
+index 0000000..ac37734
+--- /dev/null
++++ b/opendbc_repo/opendbc/car/hyundai/tests/test_g70_max_angle.py
+@@ -0,0 +1,27 @@
++from opendbc.car.hyundai.g70_max_angle import DEFAULT_MAX_ANGLE, angle_above_limit, read_max_angle
++
++
++def _write(tmp_path, text):
++  p = tmp_path / "g70_max_angle"
++  p.write_text(text)
++  return str(p)
++
++
++def test_missing_file_keeps_upstream_angle(tmp_path):
++  assert read_max_angle(str(tmp_path / "absent")) == DEFAULT_MAX_ANGLE
++
++
++def test_number_and_off(tmp_path):
++  assert read_max_angle(_write(tmp_path, "120\n")) == 120.0
++  assert read_max_angle(_write(tmp_path, "OFF")) is None
++
++
++def test_bad_contents_keep_upstream_angle(tmp_path):
++  for text in ("", "abc", "nan", "inf", "-5", "0"):
++    assert read_max_angle(_write(tmp_path, text)) == DEFAULT_MAX_ANGLE, text
++
++
++def test_angle_above_limit():
++  assert angle_above_limit(-85.0, 85.0)
++  assert not angle_above_limit(84.9, 85.0)
++  assert not angle_above_limit(400.0, None)
+-- 
+2.43.0
+
