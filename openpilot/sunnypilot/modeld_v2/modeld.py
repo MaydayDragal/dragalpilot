@@ -47,6 +47,7 @@ from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelp
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay, BlendfulLP, read_blendful_lp, LAT_SMOOTH_FILE, lat_smooth_at
 from openpilot.sunnypilot.livedelay.helpers import read_lat_smooth_lookahead, read_lat_smooth_seconds, read_lat_smooth_speeds
+from openpilot.sunnypilot.livedelay.helpers import lat_lookahead_low_at, read_lat_lookahead_low
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
@@ -86,6 +87,7 @@ G70_LAT_SMOOTH = None
 if os.path.exists(LAT_SMOOTH_FILE):
   _secs = read_lat_smooth_seconds(0.0)
   G70_LAT_SMOOTH = (_secs, read_lat_smooth_lookahead(_secs), *read_lat_smooth_speeds())
+G70_LAT_LOOKAHEAD_LOW = read_lat_lookahead_low()  # dragalpilot: none unless /data/g70_lat_lookahead_low exists
 
 
 def g70_lat_smooth_seconds(v_ego: float, model_default: float) -> float:
@@ -456,6 +458,10 @@ def main(demo=False):
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
     lat_delay = model.lat_delay + g70_lat_smooth_lookahead(v_ego, model.LAT_SMOOTH_SECONDS)  # dragalpilot: as stock modeld and controlsd
+    # dragalpilot: the car answers 0.35-0.6 s late at 20-45 mph against about 0.33 s on the highway; with
+    # /data/g70_lat_lookahead_low ("seconds v_lo v_hi") the model is told that much more delay below v_lo, none above v_hi.
+    # Only the model's input changes; controlsd keeps its own delay. No file means none.
+    lat_delay += lat_lookahead_low_at(v_ego, G70_LAT_LOOKAHEAD_LOW)
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
