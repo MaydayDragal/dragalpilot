@@ -3,7 +3,7 @@
   CEREAL_DIR=... CAR_CAPNP_DIR=... python delay_extract.py <out.npz> <rlog glob>
 
 Signals: speed, steering angle, hands, blinker, lat active, the request (controlsState.desiredCurvature), the
-controller's measured curvature, torque sent (counts), the vehicle's yaw rate (livePose or liveLocationKalman, 20 Hz) and the raw gyroscope (100 Hz),
+controller's measured curvature, torque sent (counts), the vehicle's yaw rate (livePose, deviceMotion on openpilot 1.0, or liveLocationKalman, 20 Hz) and the raw gyroscope (100 Hz),
 lane-line positions and probabilities, the model's own curvature request, lagd's delay and estimate, angle offset."""
 import sys, glob, numpy as np
 import pclog
@@ -22,8 +22,8 @@ for p in paths:
             S["co"].append((t, m.carOutput.actuatorsOutput.torqueOutputCan))
         elif w == "carControl":
             S["cc"].append((t, m.carControl.latActive))
-        elif w == "livePose":
-            c = m.livePose
+        elif w in ("livePose", "deviceMotion"):
+            c = getattr(m, w)
             S["pose"].append((t, c.angularVelocityDevice.z))
         elif w == "liveLocationKalman":
             c = m.liveLocationKalman
