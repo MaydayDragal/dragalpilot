@@ -102,14 +102,9 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
 
     # >90 degree steering fault prevention
-    # dragalpilot: none on the G70 2024 (driver's decision, 2026-12-16): the steer request is never cut at a large
-    # wheel angle. No fault of this car's EPS above 90 degrees has been seen; if one occurs, steering assist drops out.
-    if self.car_fingerprint == CAR.GENESIS_G70_2024:
-      apply_steer_req = CC.latActive
-    else:
-      self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
-                                                                         self.angle_limit_counter, MAX_ANGLE_FRAMES,
-                                                                         MAX_ANGLE_CONSECUTIVE_FRAMES)
+    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
+                                                                       self.angle_limit_counter, MAX_ANGLE_FRAMES,
+                                                                       MAX_ANGLE_CONSECUTIVE_FRAMES)
 
     if not CC.latActive:
       apply_torque = 0
