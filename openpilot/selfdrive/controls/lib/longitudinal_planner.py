@@ -135,14 +135,19 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
-    # dragalpilot: optional jerk limit on the target when nothing urgent is asked, see g70_long.smooth_accel
-    output_a_target = g70_long.smooth_accel(output_a_target, a_prev, self.g70_smooth, self.output_should_stop, self.dt)
-    # dragalpilot: lead pulling away from a standstill, see g70_long.QuickStart
+    # dragalpilot: optional jerk limit on the target when nothing urgent is asked, see g70_long.smooth_accel.
+    # openpilot 1.0 (Autospeed): the model's own target (red lights, curves) is always a candidate; braking it asks
+    # for is never held back, only the rise of the target is limited then.
+    output_a_target = g70_long.smooth_accel(output_a_target, a_prev, self.g70_smooth, self.output_should_stop, self.dt,
+                                            limit_down=self.mpc.source != LongitudinalPlanSource.e2e)
+    # dragalpilot: lead pulling away from a standstill, see g70_long.QuickStart.
+    # openpilot 1.0 (Autospeed): never above the model's own target, and not while the model asks to stop (a lead
+    # can pull away at a red light, e.g. turning right).
     g70_lead = sm['radarState'].leadOne
     g70_start = self.g70_quick_start.update(v_ego, g70_lead.present, g70_lead.dRel, g70_lead.vLead, g70_lead.aLeadK, self.a_cruise)
-    if g70_start is not None:
-      output_a_target = max(output_a_target, g70_start)
-      self.output_should_stop = False
+    if g70_start is not None and not output_should_stop_e2e:
+      output_a_target = max(output_a_target, min(g70_start, output_a_target_e2e))
+      self.output_should_stop = cruise_should_stop or output_should_stop_e2e
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0

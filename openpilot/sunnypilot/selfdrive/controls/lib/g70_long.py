@@ -378,11 +378,15 @@ def read_smooth(path: str = SMOOTH_FILE) -> tuple[float, float, float, float] | 
   return up, down, free_below, free_drop
 
 
-def smooth_accel(target: float, prev: float, cfg: tuple[float, float, float, float] | None, should_stop: bool, dt: float) -> float:
-  """the acceleration target with its rate of change limited, unless braking is urgent (see /data/g70_long_smooth)."""
+def smooth_accel(target: float, prev: float, cfg: tuple[float, float, float, float] | None, should_stop: bool, dt: float,
+                 limit_down: bool = True) -> float:
+  """the acceleration target with its rate of change limited, unless braking is urgent (see /data/g70_long_smooth).
+  With limit_down False a falling target passes at once and only a rising one is limited."""
   if cfg is None or should_stop:
     return target
   up, down, free_below, free_drop = cfg
   if target < free_below or target < prev - free_drop:
+    return target
+  if not limit_down and target <= prev:
     return target
   return min(max(target, prev - down * dt), prev + up * dt)
