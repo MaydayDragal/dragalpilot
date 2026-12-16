@@ -4,7 +4,6 @@ from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
-from opendbc.car.hyundai.g70_max_angle import READ_INTERVAL_FRAMES, read_max_angle, angle_above_limit
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
@@ -70,7 +69,6 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     self.params = CarControllerParams(CP)
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.angle_limit_counter = 0
-    self.max_angle = read_max_angle(default=MAX_ANGLE)  # /data/g70_max_angle (test option): None = no angle cut
 
     self.accel_last = 0
     self.apply_torque_last = 0
@@ -104,9 +102,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
 
     # >90 degree steering fault prevention
-    if self.frame % READ_INTERVAL_FRAMES == 0:
-      self.max_angle = read_max_angle(default=MAX_ANGLE)  # /data/g70_max_angle can change while driving (Settings menu)
-    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(angle_above_limit(CS.out.steeringAngleDeg, self.max_angle), CC.latActive,
+    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
                                                                        self.angle_limit_counter, MAX_ANGLE_FRAMES,
                                                                        MAX_ANGLE_CONSECUTIVE_FRAMES)
 
