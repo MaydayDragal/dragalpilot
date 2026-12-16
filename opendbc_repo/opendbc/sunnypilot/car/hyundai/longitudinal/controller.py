@@ -58,7 +58,7 @@ class LongitudinalController:
   def enabled(self) -> bool:
     return bool(self.CP_SP.flags & (HyundaiFlagsSP.LONG_TUNING_DYNAMIC | HyundaiFlagsSP.LONG_TUNING_PREDICTIVE))
 
-  def get_stopping_state(self, actuators: structs.CarControl.Actuators, CS: CarStateBase | None = None) -> None:
+  def get_stopping_state(self, actuators: structs.CarControl.Actuators, CS=None) -> None:
     stopping = actuators.longControlState == LongCtrlState.stopping
 
     # If custom tuning is not enabled, use upstream stopping logic
