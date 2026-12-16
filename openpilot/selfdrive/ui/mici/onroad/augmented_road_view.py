@@ -270,14 +270,7 @@ class AugmentedRoadView(CameraView):
     # Fade out bottom of overlays for looks
     rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
 
-    # Hide DMoji when disengaged unless AlwaysOnDM is enabled
-    should_draw_dmoji = (not self._hud_renderer.drawing_top_icons() and
-                         (ui_state.status != UIStatus.DISENGAGED or ui_state.always_on_dm))
-    self._driver_state_renderer.set_should_draw(should_draw_dmoji)
-    self._driver_state_renderer.set_position(self._rect.x + 16, self._rect.y + 10)
-    self._driver_state_renderer.render()
-    self._long_indicator.set_should_draw(not self._hud_renderer.drawing_top_icons())
-    self._long_indicator.render(self._content_rect)
+    # dragalpilot: fan readout; the DMoji and the gap indicator are drawn in the left panel (_render_left_panel)
     # beside the navigation panel the view is narrow and the set speed reaches the fan readout
     self._fan_indicator.set_should_draw(not (self._hud_renderer.drawing_top_icons() and self._content_rect.width < FAN_MIN_WIDTH_WITH_SET_SPEED))
     self._fan_indicator.render(self._content_rect)
