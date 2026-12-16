@@ -6,7 +6,6 @@ from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
-from openpilot.sunnypilot.selfdrive.controls.lib import g70_long
 
 
 class LongIndicator(Widget):
@@ -19,16 +18,6 @@ class LongIndicator(Widget):
     self._status = StatusFade(0.1)
     self._txt_speed_dial = self._texture('speed_dial', 56, 48)
     self._should_draw = self._has_lead = False
-    # dragalpilot: with four gap settings (see g70_long.py), the three stock bars at their stock sizes plus one smaller
-    # bar above them, lit by the gap setting 0-3 rather than the personality (settings 2 and 3 share one). Layout for the
-    # 1.0 widget: 4 px gaps, the stack 4 px lower at the bottom than stock (untested on the screen).
-    follow_table = g70_long.read_follow_table()
-    self._gap_reader = g70_long.GapReader() if follow_table is not None and len(follow_table) == 4 else None
-    if self._gap_reader is not None:
-      self._icons = [(self._texture('car', 40, 31), 96), (self._texture('distance_1', 24, 6), 120),
-                     (self._texture('distance_1', 33, 8), 131), (self._texture('distance_2', 40, 9), 144),
-                     (self._texture('distance_3', 48, 10), 159)]
-      self._lit_filters = [FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps) for _ in self._icons]
 
   @staticmethod
   def _texture(name: str, width: int, height: int) -> rl.Texture:
@@ -50,8 +39,6 @@ class LongIndicator(Widget):
 
     live = ui_state.started and ui_state.received_since_started('selfdriveState')
     personality = ui_state.sm['selfdriveState'].personality.raw if live else ui_state.personality_param
-    if self._gap_reader is not None:
-      personality = self._gap_reader.get(personality)  # dragalpilot: gap setting 0-3
     lit_alpha = 0.9 + (0.63 - 0.9) * disengaged
     for i, ((txt, y), f) in enumerate(zip(self._icons, self._lit_filters, strict=True)):
       lit = f.update(self._has_lead if i == 0 else i <= personality + 1)

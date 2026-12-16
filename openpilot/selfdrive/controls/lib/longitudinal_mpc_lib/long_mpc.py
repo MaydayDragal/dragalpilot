@@ -59,7 +59,6 @@ STOP_DISTANCE = 6.0
 # STOP_DISTANCE itself is compiled into the solver, so the extra distance is taken off the lead's position.
 G70_FOLLOW_TABLE = g70_long.read_follow_table()
 G70_STOP_EXTRA = g70_long.read_stop_extra()
-G70_GAP_READER = g70_long.GapReader() if G70_FOLLOW_TABLE is not None and len(G70_FOLLOW_TABLE) == 4 else None
 MIN_X_LEAD_FACTOR = 0.5
 
 # model/radar fusion
@@ -338,7 +337,7 @@ class LongitudinalMpc:
     return radar_xv
 
   def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
-    t_follow = g70_long.follow_time(personality, G70_FOLLOW_TABLE, G70_GAP_READER, get_T_FOLLOW(personality))
+    t_follow = g70_long.follow_time(personality, G70_FOLLOW_TABLE, get_T_FOLLOW(personality))
 
     lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
